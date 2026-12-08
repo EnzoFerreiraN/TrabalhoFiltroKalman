@@ -4,8 +4,11 @@ Experimento 1 - Ruído do detector (de onde vem o valor de Σm).
 1) Bola parada (bola_parada): a variação do centroide é puro ruído
    do detector -> limite INFERIOR de Σm (câmera parada, sem borrão).
 2) Bola em movimento (movimento_mao): resíduo entre a trajetória
-   bruta e uma versão suavizada -> ruído "real" durante o movimento
+   bruta e a referência -> ruído "real" durante o movimento
    (borrão, oclusão parcial pela mão, compressão do vídeo).
+   A tabela usa a referência marcada à mão (referencias/movimento_mao.csv),
+   se existir; o vídeo usa sempre a trajetória suavizada, que tem um ponto
+   por quadro e permite desenhar o rastro e a dispersão quadro a quadro.
 """
 import os
 
@@ -28,7 +31,8 @@ std_parada = b.std(axis=0)
 # 2) movimento
 d2, _, _ = deteccoes("movimento_mao")
 b2 = bruto(d2)
-ref, _ = referencia("movimento_mao", b2)  # usa só a suavização
+ref, tipo_ref = referencia("movimento_mao", b2)  # marcada à mão, se existir
+ref_suave, _ = referencia("movimento_mao", b2, so_suavizada=True)  # para o vídeo
 res = b2 - ref
 res = res[~np.isnan(res).any(axis=1)]
 std_mov = res.std(axis=0)
@@ -39,13 +43,21 @@ tabela_md(["situacao", "desvio x (px)", "desvio y (px)", "n quadros"],
           md, "Ruido de medicao do detector")
 
 with open(md, "a", encoding="utf-8") as f:
-    f.write(f"Valor adotado: sigma_m = {SIGMA_M} px (Sm = sigma_m^2 * I).\n\n"
-            "A bola parada da o limite inferior. Em movimento o residuo e "
-            "maior, e ainda subestima o ruido real, porque a suavizacao "
-            "absorve parte dele e porque os quadros com oclusao parcial "
-            "(centroide deslocado) sao poucos. Adotamos uma margem de ~4x o "
-            "residuo. O comportamento do filtro depende da razao Sd/Sm, que "
-            "e variada no experimento 3.\n")
+    f.write(f"Referencia em movimento: {tipo_ref}.\n\n"
+            f"Valor adotado: sigma_m = {SIGMA_M} px (Sm = sigma_m^2 * I).\n\n")
+    if tipo_ref == "marcada a mao":
+        f.write("A bola parada da o limite inferior. Em movimento o residuo e "
+                "medido contra a referencia marcada a mao e ja inclui a "
+                "imprecisao do clique (~1 px). Adotamos ~2x o residuo. O "
+                "comportamento do filtro depende da razao Sd/Sm, que e "
+                "variada no experimento 3.\n")
+    else:
+        f.write("A bola parada da o limite inferior. Em movimento o residuo e "
+                "maior, e ainda subestima o ruido real, porque a suavizacao "
+                "absorve parte dele e porque os quadros com oclusao parcial "
+                "(centroide deslocado) sao poucos. Adotamos uma margem de ~4x o "
+                "residuo. O comportamento do filtro depende da razao Sd/Sm, que "
+                "e variada no experimento 3.\n")
 
 fig, ax = plt.subplots(1, 2, figsize=(10, 4))
 ax[0].scatter(b[:, 0] - b[:, 0].mean(), b[:, 1] - b[:, 1].mean(), s=4)
@@ -97,10 +109,10 @@ if gerar_videos():
 
     # ---- parte 2: bola em movimento
     qs = ler_quadros(os.path.join(VIDEOS, "movimento_mao.mp4"))
-    resid = b2 - ref
+    resid = b2 - ref_suave
     for i in range(150, 450):
         im = qs[i].copy()
-        trilha(im, ref[max(0, i - 40):i + 1], PRETO, 1)
+        trilha(im, ref_suave[max(0, i - 40):i + 1], PRETO, 1)
         if not np.isnan(b2[i]).any():
             cv2.circle(im, (int(b2[i][0]), int(b2[i][1])), 5, AZUL, -1, cv2.LINE_AA)
         pts = resid[150:i + 1]

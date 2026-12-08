@@ -58,18 +58,20 @@ def segmentos_validos(traj):
     return segs
 
 
-def referencia(nome_video, traj_bruta, janela=11, ordem=3):
+def referencia(nome_video, traj_bruta, janela=11, ordem=3, so_suavizada=False):
     """
     Trajetória de referência para medir erro e atraso.
     - Se existir referencias/<video>.csv (marcada à mão com
       marcar_referencia.py), usa ela: é a referência "verdadeira".
     - Senão, usa a trajetória bruta suavizada por Savitzky-Golay CENTRADO
       (não causal: usa quadros do futuro, por isso não tem atraso).
+    - so_suavizada=True ignora o CSV e usa sempre a suavização (um ponto por
+      quadro), útil em gráficos; a marcada à mão tem um ponto a cada N quadros.
     Devolve (ref Nx2 com NaN, descricao).
     """
     arq = os.path.join(REFERENCIAS, nome_video + ".csv")
     ref = np.full_like(traj_bruta, np.nan)
-    if os.path.exists(arq):
+    if not so_suavizada and os.path.exists(arq):
         with open(arq, encoding="utf-8") as f:
             for linha in csv.DictReader(f):
                 if linha["x"] != "":
@@ -115,14 +117,43 @@ def rugosidade(traj):
     return float(np.sqrt(np.mean(np.sum(a**2, axis=1)))) if len(a) else np.nan
 
 
+def velocidade_ref(ref):
+    """
+    Velocidade (px/quadro) da referência, calculada só com os quadros que
+    têm referência. Funciona com a referência densa (Savitzky-Golay, um ponto
+    por quadro) e com a esparsa (marcada à mão a cada N quadros, NaN no resto).
+
+    Usa np.gradient com o número do quadro como coordenada, então o
+    espaçamento entre as marcas entra na conta e a unidade continua sendo
+    px/quadro. Pontos vizinhos de um buraco maior que 1,5x o espaçamento
+    típico (bola escondida, quadro marcado como "sem bola", fim de um trecho)
+    ficam com NaN, porque a diferença atravessaria o buraco. Com a referência
+    densa o resultado é o mesmo de np.gradient(ref, axis=0).
+    """
+    v = np.full_like(ref, np.nan, dtype=float)
+    idx = np.flatnonzero(~np.isnan(ref).any(axis=1))
+    if len(idx) < 2:
+        return v
+    v[idx] = np.gradient(ref[idx], idx, axis=0)
+    passo = np.diff(idx)
+    max_buraco = 1.5 * np.median(passo)
+    grande = passo > max_buraco
+    ruim = np.zeros(len(idx), dtype=bool)
+    ruim[1:] |= grande      # buraco antes do ponto
+    ruim[:-1] |= grande     # buraco depois do ponto
+    v[idx[ruim]] = np.nan
+    return v
+
+
 def atraso(traj, ref, vel_min=2.0):
     """
     Atraso médio em QUADROS em relação à referência.
     Projeta o erro (ref - traj) na direção do movimento e divide pela
     velocidade: atraso = ((ref - traj) . v) / |v|^2. Positivo = a estimativa
     está "atrás" do objeto. Só usa quadros com velocidade > vel_min px/quadro.
+    A velocidade vem de velocidade_ref(), que aceita referência esparsa.
     """
-    v = np.gradient(ref, axis=0)
+    v = velocidade_ref(ref)
     rapido = np.linalg.norm(v, axis=1) > vel_min
     e = ref - traj
     num = np.sum(e * v, axis=1)

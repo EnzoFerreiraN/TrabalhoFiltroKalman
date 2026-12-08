@@ -36,6 +36,9 @@ for v in VIDEOS:
     d, _, _ = deteccoes(v)
     b = bruto(d)
     ref_real, _ = referencia(v, b)
+    # gráfico de desvio: precisa de um ponto por quadro, então usa a
+    # suavização mesmo quando existe a referência marcada à mão
+    ref_fig, _ = referencia(v, b, so_suavizada=True)
     for sensor, dets, sm, ref in [("real", d, SIGMA_M, ref_real),
                                   (f"+{RUIDO:.0f}px", com_ruido(d, RUIDO), RUIDO, b)]:
         traj_b = bruto(dets)
@@ -55,7 +58,7 @@ for v in VIDEOS:
             lb.append([v, sensor, nome, sd, rejeicoes_indevidas(resg, dets),
                        sum(r.perdeu for r in resg)])
         figs[(v, sensor, "bruta")] = traj_b
-        figs[(v, sensor, "ref")] = ref
+        figs[(v, sensor, "ref")] = ref_fig if sensor == "real" else ref
 
 tabela_md(["video", "sensor", "filtro", "sigma_d", "erro medio (px)",
            "rugosidade (px/q^2)", "atraso (quadros)"], la, md,
@@ -80,7 +83,9 @@ for v, (a, z) in trechos.items():
                        color=CORES[nome], label=f"{nome} ({SIGMA_D_CV[nome]})")
         ax[k].axhline(0, color="k", lw=.8)
         ax[k].set_ylabel("y - referencia (px)")
-        ax[k].set_title(f"sensor {sensor}")
+        ax[k].set_title(f"sensor {sensor} (referencia: "
+                        + ("trajetoria suavizada" if sensor == "real"
+                           else "deteccao limpa") + ")")
     ax[0].legend(fontsize=8, ncol=4)
     ax[1].set_xlabel("quadro")
     fig.suptitle(f"Efeito de sigma_d - {v} (desvio vertical em relacao a referencia)")
